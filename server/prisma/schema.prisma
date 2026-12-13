@@ -1,0 +1,50 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["public"]
+}
+
+model Dataset {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  key           String
+  fileName      String
+  uploadId      String?
+  type          String
+  text          String
+  datasetChunks DatasetChunk[]
+  state         String
+
+  @@schema("public")
+}
+
+model DatasetChunk {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  chunkIndex Int
+  text       String
+  tokenCount Int
+  embedding  Unsupported("vector")?
+
+  datasetId String  @db.Uuid
+  dataset   Dataset @relation(fields: [datasetId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@schema("public")
+}
+
+model Chat {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@schema("public")
+}

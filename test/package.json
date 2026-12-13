@@ -1,0 +1,23 @@
+{
+  "name": "rag-ts",
+  "version": "1.0.0",
+  "description": "PDF preprocessing into local semantic embeddings for later retrieval, without a database",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "start": "node --import tsx src/index.ts",
+    "test": "node --import tsx --test --test-isolation=none src/preprocess.test.ts",
+    "typecheck": "tsc --noEmit --incremental false"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "pdf-parse": "^2.4.5"
+  }
+}

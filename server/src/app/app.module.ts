@@ -5,6 +5,8 @@ import { ConfigModule } from '@nestjs/config';
 import { DatasetModule } from '../datasets/dataset.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ChatModule } from '../chat/chat.module';
+import { APP_GUARD } from '@nestjs/core';
+import { IdempotencyKeyGuard } from '../shared/guards';
 
 @Module({
   imports: [
@@ -18,6 +20,9 @@ import { ChatModule } from '../chat/chat.module';
     ChatModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: IdempotencyKeyGuard },
+  ],
 })
 export class AppModule {}

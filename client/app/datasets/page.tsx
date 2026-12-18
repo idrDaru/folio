@@ -6,12 +6,32 @@ import { type Dataset, formatSize, useWorkspace } from "@/components/workspace";
 import { DATASET_ACCEPT, getDatasetFormat } from "@/lib/dataset-files";
 
 export default function DatasetsPage() {
-  const { datasets, loading, storageError, addDatasets, deleteDatasets } =
-    useWorkspace();
-  const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("newest");
+  const {
+    datasets,
+    loading,
+    storageError,
+    addDatasets,
+    deleteDatasets,
+    isDeleting,
+    uploadProgress,
+    cancelUpload,
+    listError,
+    datasetTotal,
+    datasetMeta,
+    datasetQuery,
+    cachedBytes,
+    refreshDatasets,
+    setDatasetSearch,
+    setDatasetPage,
+  } = useWorkspace();
+  const [search, setSearch] = useState(datasetQuery.search);
+  useEffect(() => {
+    const timer = setTimeout(() => setDatasetSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search, setDatasetSearch]);
   const [selected, setSelected] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const busy = working || !!uploadProgress || isDeleting;
   const busyRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
@@ -22,40 +42,46 @@ export default function DatasetsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
+  const filesHeading = useRef<HTMLHeadingElement>(null);
   const [preview, setPreview] = useState<{
     name: string;
     url: string;
     isVideo: boolean;
+    isObjectUrl: boolean;
   } | null>(null);
   const [previewError, setPreviewError] = useState(false);
   useEffect(
     () => () => {
-      if (preview) URL.revokeObjectURL(preview.url);
+      if (preview?.isObjectUrl) URL.revokeObjectURL(preview.url);
     },
     [preview],
   );
-  const totalSize = datasets.reduce((total, item) => total + item.size, 0);
-  const visible = datasets
-    .filter((item) => item.name.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) =>
-      sort === "name"
-        ? a.name.localeCompare(b.name)
-        : sort === "size"
-          ? b.size - a.size
-          : b.uploadedAt - a.uploadedAt,
-    );
+  const visible = loading ? [] : datasets;
+  const selectable = visible;
+  const selectedOnPage = selected.filter((id) =>
+    selectable.some((item) => item.id === id),
+  );
   const allSelected =
-    visible.length > 0 && visible.every((item) => selected.includes(item.id));
+    selectable.length > 0 &&
+    selectable.every((item) => selectedOnPage.includes(item.id));
+  const displayNotice =
+    notice ??
+    (storageError
+      ? {
+          text: `${storageError} Server uploads are still available, but local previews may not persist.`,
+          error: true,
+        }
+      : null);
 
   async function upload(files: File[]) {
-    if (busyRef.current || loading || !files.length || storageError) return;
+    if (busyRef.current || busy || loading || !files.length) return;
     busyRef.current = true;
     setBusy(true);
     setNotice(null);
     try {
       const result = await addDatasets(files);
       const success = result.added
-        ? `${result.added} file${result.added === 1 ? "" : "s"} added to your library.`
+        ? `${result.added} file${result.added === 1 ? "" : "s"} uploaded to the server.`
         : "";
       setNotice({
         text: [success, ...result.errors].filter(Boolean).join(" "),
@@ -85,15 +111,23 @@ export default function DatasetsPage() {
     busyRef.current = true;
     setBusy(true);
     try {
-      await deleteDatasets(pendingDelete);
+      const result = await deleteDatasets(pendingDelete);
       setSelected((current) =>
-        current.filter((id) => !pendingDelete.includes(id)),
+        current.filter((id) => !result.deleted.includes(id)),
       );
       setNotice({
-        text: `${pendingDelete.length} file${pendingDelete.length === 1 ? "" : "s"} deleted.`,
-        error: false,
+        text: [
+          result.deleted.length
+            ? `${result.deleted.length} dataset${result.deleted.length === 1 ? "" : "s"} deleted.`
+            : "",
+          ...result.errors,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        error: result.errors.length > 0,
       });
       deleteDialog.current?.close();
+      filesHeading.current?.focus({ preventScroll: true });
       setPendingDelete([]);
     } catch (error) {
       deleteDialog.current?.close();
@@ -101,7 +135,7 @@ export default function DatasetsPage() {
         text:
           error instanceof Error
             ? error.message
-            : "Couldn’t delete the file. Please try again.",
+            : "Couldn’t delete the dataset. Please try again.",
         error: true,
       });
     } finally {
@@ -110,11 +144,14 @@ export default function DatasetsPage() {
     }
   }
   function openPreview(item: Dataset) {
+    if (!item.blob && !item.src) return;
     setPreviewError(false);
     setPreview({
       name: item.name,
-      url: URL.createObjectURL(item.blob),
-      isVideo: getDatasetFormat(item.name)?.kind === "video",
+      url: item.blob ? URL.createObjectURL(item.blob) : item.src!,
+      isObjectUrl: !!item.blob,
+      isVideo:
+        item.type === "VIDEO" || getDatasetFormat(item.name)?.kind === "video",
     });
     previewDialog.current?.showModal();
   }
@@ -135,7 +172,7 @@ export default function DatasetsPage() {
         <button
           className="button primary"
           onClick={() => fileInput.current?.click()}
-          disabled={busy || loading || !!storageError}
+          disabled={busy || loading}
         >
           <Icon name="plus" size={17} />
           Upload files
@@ -149,7 +186,7 @@ export default function DatasetsPage() {
           <div>
             <span>Total files</span>
             <strong>
-              {loading ? "—" : datasets.length}
+              {loading || listError ? "—" : datasetTotal}
               <small>PDFs & videos</small>
             </strong>
           </div>
@@ -159,9 +196,9 @@ export default function DatasetsPage() {
             <Icon name="drive" size={19} />
           </span>
           <div>
-            <span>Storage used</span>
+            <span>Local previews</span>
             <strong>
-              {loading ? "—" : formatSize(totalSize)}
+              {formatSize(cachedBytes)}
               <small>on this device</small>
             </strong>
           </div>
@@ -171,9 +208,9 @@ export default function DatasetsPage() {
             <Icon name="shield" size={19} />
           </span>
           <div>
-            <span>Your files, your space</span>
+            <span>Upload destination</span>
             <strong className="stat-note">
-              Saved locally<small>Private to this browser</small>
+              Server storage<small>With local previews</small>
             </strong>
           </div>
         </div>
@@ -190,7 +227,7 @@ export default function DatasetsPage() {
       />
       <button
         className={`upload-zone ${dragging ? "dragging" : ""} ${busy ? "upload-busy" : ""}`}
-        disabled={busy || loading || !!storageError}
+        disabled={busy || loading}
         onClick={() => fileInput.current?.click()}
         onDragEnter={(event) => {
           event.preventDefault();
@@ -218,7 +255,7 @@ export default function DatasetsPage() {
         </span>
         <strong>
           {busy
-            ? "Adding your files…"
+            ? "Working on your files…"
             : dragging
               ? "Drop your PDFs and videos here"
               : "A little knowledge goes a long way."}
@@ -231,17 +268,47 @@ export default function DatasetsPage() {
           PDF, MP4, WebM, MOV<span>·</span>Up to 20 MB per file
         </span>
       </button>
-      {(notice || storageError) && (
-        <div
-          className={`notice ${notice?.error || storageError ? "error" : "success"}`}
-          role={notice?.error || storageError ? "alert" : "status"}
-        >
-          <Icon
-            name={notice?.error || storageError ? "info" : "check"}
-            size={17}
+      {uploadProgress && (
+        <div className="upload-progress" role="status" aria-live="polite">
+          <div className="upload-progress-heading">
+            <span>
+              <strong>
+                {uploadProgress.stage === "preparing"
+                  ? "Preparing"
+                  : uploadProgress.stage === "completing"
+                    ? "Finalizing"
+                    : "Uploading"}{" "}
+                {uploadProgress.fileName}
+              </strong>
+              <small>
+                File {uploadProgress.fileIndex} of {uploadProgress.fileCount} ·{" "}
+                {formatSize(uploadProgress.uploadedBytes)} of{" "}
+                {formatSize(uploadProgress.totalBytes)}
+              </small>
+            </span>
+            <button
+              className="button secondary"
+              onClick={cancelUpload}
+              disabled={uploadProgress.stage === "completing"}
+            >
+              Cancel upload
+            </button>
+          </div>
+          <progress
+            aria-label={`Upload progress for ${uploadProgress.fileName}`}
+            max={uploadProgress.totalBytes || 1}
+            value={uploadProgress.uploadedBytes}
           />
-          <span>{storageError || notice?.text}</span>
-          {!storageError && (
+        </div>
+      )}
+      {displayNotice && (
+        <div
+          className={`notice ${displayNotice.error ? "error" : "success"}`}
+          role={displayNotice.error ? "alert" : "status"}
+        >
+          <Icon name={displayNotice.error ? "info" : "check"} size={17} />
+          <span>{displayNotice.text}</span>
+          {notice && (
             <button
               className="icon-button"
               aria-label="Dismiss notification"
@@ -252,28 +319,46 @@ export default function DatasetsPage() {
           )}
         </div>
       )}
+      {listError && (
+        <div className="notice error" role="alert">
+          <Icon name="info" size={17} />
+          <span>{listError}</span>
+          <button
+            className="button secondary"
+            onClick={refreshDatasets}
+            disabled={loading}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <section className="documents-section" aria-label="Your files">
         <div className="documents-toolbar">
           <div className="documents-title">
-            <h2>Your files</h2>
-            <span className="count-badge">{datasets.length}</span>
+            <h2 ref={filesHeading} tabIndex={-1}>
+              Your files
+            </h2>
+            <span className="count-badge">{datasetMeta?.total ?? "—"}</span>
           </div>
           <div className="documents-controls">
-            {selected.length > 0 && (
+            {selectedOnPage.length > 0 && (
               <button
                 className="button danger-subtle"
-                onClick={() => confirmDelete(selected)}
+                onClick={() => confirmDelete(selectedOnPage)}
                 disabled={busy}
               >
                 <Icon name="trash" size={14} />
-                Delete ({selected.length})
+                Delete ({selectedOnPage.length})
               </button>
             )}
             <label className="search-field">
               <Icon name="search" size={16} />
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setSelected([]);
+                }}
                 placeholder="Search files…"
                 aria-label="Search files"
               />
@@ -287,19 +372,17 @@ export default function DatasetsPage() {
                 </button>
               )}
             </label>
-            <label className="sort-field">
-              <Icon name="clock" size={14} />
-              <select
-                value={sort}
-                onChange={(event) => setSort(event.target.value)}
-                aria-label="Sort files"
-              >
-                <option value="newest">Newest first</option>
-                <option value="name">Name A–Z</option>
-                <option value="size">Largest first</option>
-              </select>
-              <Icon name="chevron-down" size={12} />
-            </label>
+            <button
+              className="button secondary"
+              disabled={loading || busy}
+              onClick={() => {
+                setDatasetSearch(search.trim());
+                refreshDatasets();
+              }}
+            >
+              <Icon name="refresh" size={14} />
+              Refresh
+            </button>
           </div>
         </div>
         <div className="table-wrap">
@@ -309,21 +392,12 @@ export default function DatasetsPage() {
                 <th className="checkbox-cell">
                   <input
                     type="checkbox"
-                    aria-label="Select all visible files"
+                    aria-label="Select all datasets on this page"
                     checked={allSelected}
-                    disabled={!visible.length || busy}
+                    disabled={!selectable.length || busy}
                     onChange={() =>
                       setSelected(
-                        allSelected
-                          ? selected.filter(
-                              (id) => !visible.some((item) => item.id === id),
-                            )
-                          : [
-                              ...new Set([
-                                ...selected,
-                                ...visible.map((item) => item.id),
-                              ]),
-                            ],
+                        allSelected ? [] : selectable.map((item) => item.id),
                       )
                     }
                   />
@@ -341,13 +415,15 @@ export default function DatasetsPage() {
               {visible.map((item) => (
                 <tr
                   key={item.id}
-                  className={selected.includes(item.id) ? "selected-row" : ""}
+                  className={
+                    selectedOnPage.includes(item.id) ? "selected-row" : ""
+                  }
                 >
                   <td className="checkbox-cell">
                     <input
                       type="checkbox"
                       aria-label={`Select ${item.name}`}
-                      checked={selected.includes(item.id)}
+                      checked={selectedOnPage.includes(item.id)}
                       disabled={busy}
                       onChange={() =>
                         setSelected((current) =>
@@ -362,6 +438,12 @@ export default function DatasetsPage() {
                     <button
                       className="document-name"
                       onClick={() => openPreview(item)}
+                      disabled={!item.blob && !item.src}
+                      title={
+                        !item.blob && !item.src
+                          ? "A preview isn’t available yet. Refresh to try again."
+                          : `Preview ${item.name}`
+                      }
                     >
                       <span
                         className={`pdf-icon ${getDatasetFormat(item.name)?.kind === "video" ? "video-icon" : ""}`}
@@ -399,7 +481,9 @@ export default function DatasetsPage() {
                   <td>
                     <span className="status-badge">
                       <span />
-                      Stored
+                      {item.src || item.blob
+                        ? "Available"
+                        : "Preview unavailable"}
                     </span>
                   </td>
                   <td className="actions-cell">
@@ -424,16 +508,21 @@ export default function DatasetsPage() {
               <h3>
                 {loading
                   ? "Opening your library…"
-                  : search
-                    ? "No matching files"
-                    : "Room for your next big idea"}
+                  : listError
+                    ? "Couldn’t load your files"
+                    : search
+                      ? "No matching files"
+                      : "Room for your next big idea"}
               </h3>
               <p>
-                {search
-                  ? "Try a different name or clear your search."
-                  : "Your files will appear here. Start by adding a PDF or video."}
+                {listError
+                  ? "Try refreshing the library to load your server files."
+                  : search
+                    ? "Try a different name or clear your search."
+                    : "Your files will appear here. Start by adding a PDF or video."}
               </p>
               {!loading &&
+                !listError &&
                 (search ? (
                   <button className="text-button" onClick={() => setSearch("")}>
                     Clear search
@@ -442,7 +531,7 @@ export default function DatasetsPage() {
                 ) : (
                   <button
                     className="text-button"
-                    disabled={busy || !!storageError}
+                    disabled={busy}
                     onClick={() => fileInput.current?.click()}
                   >
                     <Icon name="plus" size={14} />
@@ -456,13 +545,51 @@ export default function DatasetsPage() {
           <span>
             {loading
               ? "Loading files…"
-              : `Showing ${visible.length} of ${datasets.length} files`}
+              : datasetMeta
+                ? `Showing ${visible.length ? `${(datasetMeta.currentPage - 1) * datasetMeta.perPage + 1}–${(datasetMeta.currentPage - 1) * datasetMeta.perPage + visible.length}` : "0"} of ${datasetMeta.total} files`
+                : "Files unavailable"}
           </span>
           <span>
             <Icon name="shield" size={13} />
-            Only you can access this local library
+            Server library · Newest first
           </span>
         </div>
+        {datasetMeta && (
+          <div className="dataset-pagination" aria-label="File pagination">
+            <span>
+              Page {datasetMeta.currentPage} of{" "}
+              {Math.max(1, datasetMeta.lastPage)}
+            </span>
+            <div>
+              <button
+                className="button secondary"
+                disabled={loading || busy || datasetMeta.prev === null}
+                onClick={() => {
+                  setSelected([]);
+                  setDatasetPage(datasetMeta.prev!);
+                }}
+              >
+                <Icon
+                  name="chevron-right"
+                  className="previous-chevron"
+                  size={13}
+                />
+                Previous
+              </button>
+              <button
+                className="button secondary"
+                disabled={loading || busy || datasetMeta.next === null}
+                onClick={() => {
+                  setSelected([]);
+                  setDatasetPage(datasetMeta.next!);
+                }}
+              >
+                Next
+                <Icon name="chevron-right" size={13} />
+              </button>
+            </div>
+          </div>
+        )}
       </section>
       <div className="dataset-tip">
         <span className="tip-icon">
@@ -490,15 +617,16 @@ export default function DatasetsPage() {
         <h2>
           Delete{" "}
           {pendingDelete.length === 1
-            ? "this file"
-            : `${pendingDelete.length} files`}
+            ? "this dataset"
+            : `${pendingDelete.length} datasets`}
           ?
         </h2>
         <p>
           {pendingDelete.length === 1
-            ? `“${datasets.find((item) => item.id === pendingDelete[0])?.name || "This file"}” will be removed from your library.`
-            : "These files will be removed from your library."}{" "}
-          You can upload them again anytime.
+            ? `“${datasets.find((item) => item.id === pendingDelete[0])?.name || "This dataset"}” will be deleted from the server library.`
+            : "These datasets will be deleted from the server library."}{" "}
+          Their local preview copies will also be removed. This cannot be
+          undone.
         </p>
         <div className="modal-actions">
           <button
@@ -534,6 +662,8 @@ export default function DatasetsPage() {
                 className="icon-button"
                 href={preview.url}
                 download={preview.name}
+                target="_blank"
+                rel="noopener noreferrer"
                 aria-label="Download file"
               >
                 <Icon name="download" size={18} />
@@ -562,7 +692,12 @@ export default function DatasetsPage() {
             {previewError && (
               <p role="status">
                 This browser can’t play this video.{" "}
-                <a href={preview.url} download={preview.name}>
+                <a
+                  href={preview.url}
+                  download={preview.name}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   Download the video
                 </a>{" "}
                 to watch it.
@@ -578,7 +713,12 @@ export default function DatasetsPage() {
             >
               <p>
                 This browser can’t display PDFs.{" "}
-                <a href={preview.url} download={preview.name}>
+                <a
+                  href={preview.url}
+                  download={preview.name}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
                   Download the PDF
                 </a>{" "}
                 to read it.

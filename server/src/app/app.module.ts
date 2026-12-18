@@ -8,7 +8,7 @@ import { ChatModule } from '../chat/chat.module';
 
 @Module({
   imports: [
-    ConfigModule.forRoot(),
+    ConfigModule.forRoot({ isGlobal: true }),
     EventEmitterModule.forRoot({
       wildcard: false,
       global: true,

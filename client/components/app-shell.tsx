@@ -9,7 +9,7 @@ import { formatSize, useWorkspace } from "./workspace";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isDatasets = pathname === "/datasets";
-  const { datasets } = useWorkspace();
+  const { datasetTotal, cachedBytes } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
   const helpDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -73,7 +73,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileOpen(false)}
           >
             <Icon name="database" />
-            Datasets<span className="nav-count">{datasets.length}</span>
+            Datasets<span className="nav-count">{datasetTotal}</span>
           </Link>
         </nav>
         <div className="sidebar-note">
@@ -89,19 +89,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="library-card-heading">
               <Icon name="drive" size={16} />
               <span>Your library</span>
-              <span className="local-tag">LOCAL</span>
+              <span className="local-tag">LIBRARY</span>
             </div>
             <strong>
-              {datasets.length}{" "}
-              <span>file{datasets.length === 1 ? "" : "s"}</span>
+              {datasetTotal} <span>file{datasetTotal === 1 ? "" : "s"}</span>
             </strong>
             <div className="library-card-footer">
-              <span>
-                {formatSize(
-                  datasets.reduce((total, item) => total + item.size, 0),
-                )}{" "}
-                stored on this device
-              </span>
+              <span>{formatSize(cachedBytes)} cached on this device</span>
               <Link href="/datasets" aria-label="Manage your library">
                 <Icon name="arrow-up-right" size={15} />
               </Link>
@@ -170,18 +164,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <h2>A little guide to Folio.</h2>
         <p>
           Add your PDFs and videos in <strong>Datasets</strong>. You can upload,
-          search, preview, download, and delete files. Supported formats are
+          search, preview, download, and delete datasets. Supported formats are
           PDF, MP4, WebM, and MOV, up to 20 MB per file. Video playback depends
           on your browser’s codec support.
         </p>
         <p>
-          Files are saved in this browser on this device. Clearing browser data
-          removes your library.
+          Your file list loads from the server and refreshes after uploads.
+          Deleting a dataset removes it from the server library and clears its
+          local preview. If a preview link expires, refresh the file list.
         </p>
         <p>
           Use <strong>Chatbot</strong> to ask questions once your administrator
-          connects the assistant. Local documents are not automatically sent to
-          an AI service.
+          connects the assistant. Uploading a file does not connect the chatbot.
         </p>
         <button
           className="button primary"

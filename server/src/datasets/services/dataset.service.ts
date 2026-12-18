@@ -5,14 +5,19 @@ import type { IStorageService } from '../../storage/interfaces/service.interface
 import {
   IAbortMultipartUploadProps,
   ICompleteMultipartUploadProps,
+  IDeleteDataset,
   IGenerateMultipartUploadPresignedUrls,
   IGenerateMultipartUploadPresignedUrlsProps,
+  IGetDatasets,
+  IGetDatasetsProps,
 } from '../interface/dataset-service.interface';
 import { PrismaService } from '../../prisma/prisma.service';
 import { randomUUID } from 'crypto';
 import { DatasetChunkSize } from '../dataset.constants';
 import { DatasetEventKey, DatasetType } from '../dataset.enums';
 import { MimeTypeToDatasetType } from '../helpers';
+import { createPaginator } from 'prisma-pagination';
+import { Dataset, Prisma } from '../../generated/prisma/client';
 
 @Injectable()
 export class DatasetService {
@@ -43,6 +48,7 @@ export class DatasetService {
         fileName,
         uploadId: multipart.uploadId,
         type: type ?? '',
+        fileSize,
       },
     });
 
@@ -73,15 +79,20 @@ export class DatasetService {
       const updatedDataset = await tx.dataset.update({
         where: { id: dataset.id },
         data: { uploadId: null },
-        select: { key: true, type: true },
+        select: { key: true, type: true, id: true },
       });
 
-      return { key: updatedDataset.key, type: updatedDataset.type };
+      return {
+        key: updatedDataset.key,
+        type: updatedDataset.type,
+        id: updatedDataset.id,
+      };
     });
 
     const src = await this.storageService.getPresignedUrl({ key: dataset.key });
 
     this.eventBus.emit(DatasetEventKey.DATASET_UPLOADED, {
+      datasetId: dataset.id,
       src,
       type: dataset.type as unknown as DatasetType,
     });
@@ -101,5 +112,76 @@ export class DatasetService {
       });
       await tx.dataset.delete({ where: { id: dataset.id } });
     });
+  }
+
+  async getDatasets({
+    page = 1,
+    take = 10,
+    search,
+  }: IGetDatasetsProps): Promise<IGetDatasets> {
+    const paginate = createPaginator({ page, perPage: take });
+
+    const datasets = await paginate<Dataset, Prisma.DatasetFindManyArgs>(
+      this.prisma.dataset,
+      {
+        where: {
+          ...(search
+            ? { OR: [{ fileName: { contains: search, mode: 'insensitive' } }] }
+            : {}),
+        },
+        select: {
+          id: true,
+          createdAt: true,
+          fileName: true,
+          key: true,
+          type: true,
+          uploadId: true,
+          fileSize: true,
+        },
+        orderBy: { createdAt: 'desc' },
+      },
+    );
+
+    const uploadedDatasets = datasets.data.filter(
+      (dataset) => dataset.uploadId === null,
+    );
+
+    const datasetSrcs = await Promise.allSettled(
+      uploadedDatasets.map(async (dataset) => {
+        const src = await this.storageService.getPresignedUrl({
+          key: dataset.key,
+        });
+
+        return { src, id: dataset.id };
+      }),
+    );
+    const datasetSrcMap = new Map(
+      datasetSrcs
+        .filter((res) => res.status === 'fulfilled')
+        .map((dataset) => [dataset.value.id, dataset.value.src]),
+    );
+
+    return {
+      data: datasets.data.map((dataset) => {
+        const src = datasetSrcMap.get(dataset.id);
+        return {
+          id: dataset.id,
+          createdAt: dataset.createdAt,
+          fileName: dataset.fileName,
+          fileSize: dataset.fileSize,
+          type: dataset.type,
+          src,
+        };
+      }),
+      meta: datasets.meta,
+    };
+  }
+
+  async deleteDataset({ datasetId }: IDeleteDataset): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const dataset = await tx.dataset.delete({ where: { id: datasetId } });
+      await this.storageService.deleteObject({ key: dataset.key });
+    });
+    this.eventBus.emit(DatasetEventKey.DATASET_DELETED, { datasetId });
   }
 }

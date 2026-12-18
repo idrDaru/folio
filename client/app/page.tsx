@@ -28,7 +28,7 @@ const starters = [
 ];
 
 export default function ChatPage() {
-  const { datasets, loading } = useWorkspace();
+  const { datasetTotal, loading, listError } = useWorkspace();
   const [messages, setMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -63,7 +63,7 @@ export default function ChatPage() {
     const request = new AbortController();
     controller.current = request;
     try {
-      const response = await fetch("/api/chat", {
+      const response = await fetch("/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: next }),
@@ -266,7 +266,9 @@ export default function ChatPage() {
               <span>
                 {loading
                   ? "Loading sources…"
-                  : `${datasets.length} file${datasets.length === 1 ? "" : "s"} in your library`}
+                  : listError
+                    ? "Library unavailable"
+                    : `${datasetTotal} file${datasetTotal === 1 ? "" : "s"} in your library`}
               </span>
               <Icon name="chevron-down" size={12} />
             </Link>

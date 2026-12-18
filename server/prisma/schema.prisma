@@ -14,13 +14,13 @@ model Dataset {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  key           String
-  fileName      String
-  uploadId      String?
-  type          String
-  text          String
+  key      String
+  fileName String
+  uploadId String?
+  type     String
+  fileSize Int
+
   datasetChunks DatasetChunk[]
-  state         String
 
   @@schema("public")
 }
@@ -32,7 +32,7 @@ model DatasetChunk {
 
   chunkIndex Int
   text       String
-  tokenCount Int
+  tokenCount Int?
   embedding  Unsupported("vector")?
 
   datasetId String  @db.Uuid

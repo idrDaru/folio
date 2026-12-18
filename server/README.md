@@ -34,6 +34,8 @@ $ npm install
 Set `DATABASE_URL` and the storage settings in `.env` before starting the server.
 See [Prisma 7 setup](prisma.md) for client generation and database migrations.
 
+Browser dataset requests use CORS. Set `APP_ALLOWED_ORIGIN` to a comma-separated list of client origins when using a different host or port. It defaults to `*`.
+
 ## Compile and run the project
 
 ```bash

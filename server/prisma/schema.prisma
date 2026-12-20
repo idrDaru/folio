@@ -41,10 +41,31 @@ model DatasetChunk {
   @@schema("public")
 }
 
+model ChatSession {
+  id        String   @id @default(uuid()) @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  idempotencyKey String @unique
+
+  chats Chat[]
+
+  @@schema("public")
+}
+
 model Chat {
   id        String   @id @default(uuid()) @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  idempotencyKey String @unique
+
+  message   String
+  fromId    String?
+  embedding Unsupported("vector")?
+
+  chatSessionId String      @db.Uuid
+  chatSession   ChatSession @relation(fields: [chatSessionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@schema("public")
 }

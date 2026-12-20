@@ -5,10 +5,14 @@ import {
   IStartSession,
   IStartSessionProps,
 } from '../interfaces/chat-service.interface';
+import { ChatRepository } from '../repositories';
 
 @Injectable()
 export class ChatService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly chatRepository: ChatRepository,
+  ) {}
 
   async startSession({
     idempotencyKey,
@@ -33,18 +37,6 @@ export class ChatService {
     idempotencyKey,
     sessionId,
   }: IChatProps): Promise<void> {
-    const chat = await this.prisma.chat.findUnique({
-      where: { idempotencyKey },
-    });
-
-    if (chat) return;
-
-    await this.prisma.chat.create({
-      data: {
-        idempotencyKey,
-        message: message,
-        chatSessionId: sessionId,
-      },
-    });
+    await this.chatRepository.saveChat({ idempotencyKey, message, sessionId });
   }
 }

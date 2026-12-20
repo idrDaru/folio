@@ -1,7 +1,7 @@
 import { ChunkOptions } from './interfaces/chunking-service.interface';
 
 export const defaultChunkOptions: ChunkOptions = {
-  maxTokens: 200,
+  maxCharacters: 1000,
   overlapCharacters: 120,
 };
 

@@ -12,6 +12,7 @@ export class ExtractionService {
       return await pdfParser.getText({ pageJoiner: '' });
     } catch (error) {
       this.logger.error(error);
+    } finally {
       await pdfParser.destroy();
     }
   }

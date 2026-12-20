@@ -5,6 +5,7 @@ import { ConfigModule } from '@nestjs/config';
 import { DatasetModule } from '../datasets/dataset.module';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ChatModule } from '../chat/chat.module';
+import { AiModule } from '../ai/ai.module';
 import { APP_GUARD } from '@nestjs/core';
 import { IdempotencyKeyGuard } from '../shared/guards';
 
@@ -18,6 +19,7 @@ import { IdempotencyKeyGuard } from '../shared/guards';
     }),
     DatasetModule,
     ChatModule,
+    AiModule,
   ],
   controllers: [AppController],
   providers: [

@@ -15,12 +15,13 @@ export class EmbeddingOllamaService
   private readonly defaultModel: string;
   constructor(config: ConfigService) {
     super({
-      host: config.getOrThrow('OLLAMA_HOST'),
+      host: config.getOrThrow('EMBEDDING_OLLAMA_HOST'),
       headers: {
-        Authorization: 'Bearer ' + config.getOrThrow('OLLAMA_API_KEY'),
+        Authorization:
+          'Bearer ' + config.getOrThrow('EMBEDDING_OLLAMA_API_KEY'),
       },
     });
-    this.defaultModel = config.getOrThrow('OLLAMA_DEFAULT_MODEL');
+    this.defaultModel = config.getOrThrow('EMBEDDING_OLLAMA_DEFAULT_MODEL');
   }
 
   async embedContent({
